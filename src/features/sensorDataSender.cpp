@@ -67,22 +67,23 @@ void sendRawData(Buffer buffers[SENSOR_AMOUNT])
 
 void sendSessionResult(
     long outputWeight,
-    const SessionClassificationResult &sessionResult
+    const SessionClassificationResult &sessionResult,
+    int pooCount
 )
 {
     String str;
     str.reserve(720);
-    UnixTimeMs nowTime = getUnixTimeMs();
+    UnixTimeMs eventTime = sessionResult.endTime;
 
-    str += nowTime;
+    str += eventTime;
     str += ";poo-count;";
-    str += state.pooCount;
+    str += pooCount;
     str += '\n';
-    str += nowTime;
+    str += eventTime;
     str += ";w-poo;";
     str += outputWeight;
     str += '\n';
-    str += nowTime;
+    str += eventTime;
     str += ";w-cat;";
     str += state.catWeight;
     str += '\n';
@@ -233,6 +234,11 @@ void next(WeightEntry entry)
                 startSessionClassification(timeOfStateChange);
             }
 
+            updateSessionClassificationState(
+                state.litterBoxState,
+                timeOfStateChange
+            );
+
             if (state.litterBoxState == StableWeight)
             {
                 if (prevLitterBoxState != InitialWeight)
@@ -252,12 +258,35 @@ void next(WeightEntry entry)
                         }
 
                         long catWeight = maxSoftStableValue - average;
-                        state.pooCount++;
+                        SessionClassificationResults sessionResults =
+                            finishSessionClassification(timeOfStateChange);
+                        int visitCount = sessionResults.count;
+                        int previousPooCount = state.pooCount;
+                        state.pooCount += visitCount;
                         state.catWeight = catWeight;
                         state.rerender = true;
-                        SessionClassificationResult sessionResult =
-                            finishSessionClassification(timeOfStateChange);
-                        sendSessionResult(vesselDiff, sessionResult);
+
+                        long outputWeightPerVisit =
+                            vesselDiff / visitCount;
+                        long outputWeightRemainder =
+                            vesselDiff % visitCount;
+                        for (
+                            int visitIndex = 0;
+                            visitIndex < visitCount;
+                            visitIndex++
+                        )
+                        {
+                            long outputWeight = outputWeightPerVisit;
+                            if (visitIndex < outputWeightRemainder)
+                            {
+                                outputWeight++;
+                            }
+                            sendSessionResult(
+                                outputWeight,
+                                sessionResults.visits[visitIndex],
+                                previousPooCount + visitIndex + 1
+                            );
+                        }
                     }
                     else if (vesselDiff < -ACTION_SENSITIVITY_THRESHOLD)
                     {
